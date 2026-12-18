@@ -143,11 +143,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const playTrack = useCallback((track: Track) => {
     updateQueue(queueRef.current.filter((item) => item.id !== track.id));
     if (currentRef.current && currentRef.current.id !== track.id) {
-      historyRef.current = [...historyRef.current.slice(-49), currentRef.current];
+      historyRef.current = [...historyRef.current, currentRef.current];
       }
     startTrack(track);
   }, [startTrack, updateQueue]);
 
+  // Manual Next moves through the queue and, when it is exhausted,
+  // wraps to the oldest previously played track. This circular navigation
+  // is independent of the Repeat setting.
   const nextTrack = useCallback(() => {
     const items = queueRef.current;
     const currentItem = currentRef.current;
@@ -160,7 +163,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const rest = items.filter((_, itemIndex) => itemIndex !== index);
 
       if (currentItem) {
-        historyRef.current = [...historyRef.current.slice(-49), currentItem];
+        historyRef.current = [...historyRef.current, currentItem];
       }
       if (repeatModeRef.current === 'all' && currentItem) {
         rest.push(currentItem);
@@ -170,7 +173,26 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    if (repeatModeRef.current === 'all' && currentItem) {
+    // No upcoming items: wrap around the played part of the list.
+    // historyRef is chronological, so index 0 is the first track in the cycle.
+    const played = historyRef.current;
+    if (played.length > 0) {
+      const index = shuffleRef.current && played.length > 1
+        ? Math.floor(Math.random() * played.length)
+        : 0;
+      const next = played[index];
+      const remaining = played.filter((_, itemIndex) => itemIndex !== index);
+
+      // Move the track we are leaving to the end of the cycle.
+      historyRef.current = currentItem
+        ? [...remaining, currentItem]
+        : remaining;
+      startTrack(next);
+      return;
+    }
+
+    // A one-track list is also circular: Next starts that same track again.
+    if (currentItem) {
       startTrack(currentItem);
       return;
     }
@@ -329,7 +351,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       }
       return;
     }
-    nextTrack();
+
+    // Natural playback advances through upcoming tracks. At the end of the
+    // queue it stops unless Repeat All is enabled. The Next button itself
+    // still wraps around independently of Repeat.
+    if (queueRef.current.length > 0 || repeatModeRef.current === 'all') {
+      nextTrack();
+      return;
+    }
+
+    setIsPlaying(false);
+    setCurrentTime(0);
   }, [nextTrack]);
 
   const clearError = useCallback(() => setError(null), []);
