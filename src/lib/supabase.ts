@@ -5,7 +5,9 @@ export function createClient() {
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
   if (!url || !key) {
-    return null;
+    throw new Error(
+      'Supabase environment variables are missing. Check .env.local.',
+    );
   }
 
   return createBrowserClient(url, key);
