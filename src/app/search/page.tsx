@@ -1,11 +1,14 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import {
   AlertCircle,
   ExternalLink,
   Headphones,
   LoaderCircle,
+  ListPlus,
+  X,
   Music2,
   Play,
   Plus,
@@ -44,6 +47,8 @@ type ProviderStatus = {
   capability: string;
   description: string;
 };
+
+type UserPlaylist = { id: string; name: string; description: string | null };
 
 type SearchResponse = {
   results?: CatalogTrack[];
@@ -91,6 +96,11 @@ export default function SearchPage() {
   const [error, setError] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [playlistPickerTrack, setPlaylistPickerTrack] = useState<CatalogTrack | null>(null);
+  const [userPlaylists, setUserPlaylists] = useState<UserPlaylist[]>([]);
+  const [loadingPlaylists, setLoadingPlaylists] = useState(false);
+  const [savingPlaylistId, setSavingPlaylistId] = useState<string | null>(null);
+  const [playlistError, setPlaylistError] = useState<string | null>(null);
   const { enqueue, playTrack } = usePlayer();
 
   useEffect(() => {
@@ -149,6 +159,47 @@ export default function SearchPage() {
       setError(searchError instanceof Error ? searchError.message : 'Произошла неизвестная ошибка.');
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function openPlaylistPicker(track: CatalogTrack) {
+    setPlaylistPickerTrack(track);
+    setPlaylistError(null);
+    setLoadingPlaylists(true);
+    try {
+      const response = await fetch('/api/playlists', { cache: 'no-store' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Не удалось загрузить твои плейлисты.');
+      setUserPlaylists(data.playlists ?? []);
+    } catch (pickerError) {
+      setPlaylistError(pickerError instanceof Error ? pickerError.message : 'Не удалось загрузить плейлисты.');
+      setUserPlaylists([]);
+    } finally {
+      setLoadingPlaylists(false);
+    }
+  }
+
+  async function addTrackToPlaylist(playlist: UserPlaylist) {
+    if (!playlistPickerTrack) return;
+    setSavingPlaylistId(playlist.id);
+    setPlaylistError(null);
+    try {
+      const response = await fetch(`/api/playlists/${playlist.id}/tracks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          providerId: playlistPickerTrack.providerId,
+          providerTrackId: playlistPickerTrack.providerTrackId,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Не удалось добавить композицию.');
+      setNotice(`«${playlistPickerTrack.title}» добавлена в «${playlist.name}».`);
+      setPlaylistPickerTrack(null);
+    } catch (saveError) {
+      setPlaylistError(saveError instanceof Error ? saveError.message : 'Не удалось добавить композицию.');
+    } finally {
+      setSavingPlaylistId(null);
     }
   }
 
@@ -294,6 +345,15 @@ export default function SearchPage() {
                     >
                       <Plus size={15} /> В очередь
                     </button>
+                    <button
+                      type="button"
+                      disabled={!playerTrack}
+                      title={!playerTrack ? 'Эта запись доступна только как информация, без воспроизводимого аудио.' : 'Сохранить в один из твоих плейлистов'}
+                      onClick={() => void openPlaylistPicker(track)}
+                      className="inline-flex items-center gap-2 rounded-xl border border-violet-300/20 px-4 py-2.5 text-xs font-semibold text-violet-200 hover:bg-violet-300/10 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <ListPlus size={15} /> В плейлист
+                    </button>
                   </div>
 
                   <div className="w-full border-t border-white/10 pt-3 text-xs leading-5 text-zinc-500 sm:w-56 sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0">
@@ -332,6 +392,44 @@ export default function SearchPage() {
       <div className="mt-10 border-t border-white/10 pt-5 text-xs leading-5 text-zinc-600">
         SoundSpace не загружает и не хранит аудиофайлы Openverse. Воспроизведение идёт с исходного HTTPS-адреса поставщика. Информация о лицензии берётся из метаданных внешнего каталога и должна проверяться на оригинальной странице.
       </div>
+
+      {playlistPickerTrack && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !savingPlaylistId) setPlaylistPickerTrack(null); }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="playlist-picker-title" className="w-full max-w-md rounded-2xl border border-white/10 bg-[#202027] p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 id="playlist-picker-title" className="text-lg font-semibold">Добавить в плейлист</h2>
+                <p className="mt-1 truncate text-sm text-zinc-400">{playlistPickerTrack.title} · {playlistPickerTrack.artist}</p>
+              </div>
+              <button type="button" disabled={Boolean(savingPlaylistId)} onClick={() => setPlaylistPickerTrack(null)} aria-label="Закрыть" className="rounded-lg p-2 text-zinc-400 hover:bg-white/5 hover:text-white"><X size={18}/></button>
+            </div>
+
+            {playlistError && <p role="alert" className="mt-4 rounded-xl border border-rose-400/20 bg-rose-400/5 p-3 text-sm text-rose-200">{playlistError}</p>}
+            {loadingPlaylists ? (
+              <div className="flex items-center justify-center gap-2 py-8 text-sm text-zinc-400"><LoaderCircle size={18} className="animate-spin"/> Загружаем плейлисты…</div>
+            ) : userPlaylists.length > 0 ? (
+              <div className="mt-4 max-h-72 space-y-2 overflow-y-auto">
+                {userPlaylists.map((playlist) => (
+                  <button key={playlist.id} type="button" disabled={Boolean(savingPlaylistId)} onClick={() => void addTrackToPlaylist(playlist)} className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[.03] p-3 text-left hover:bg-white/[.07] disabled:opacity-50">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-violet-400/10 text-accent"><Music2 size={18}/></span>
+                    <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{playlist.name}</span><span className="mt-1 block truncate text-xs text-zinc-500">{playlist.description || 'Плейлист SoundSpace'}</span></span>
+                    {savingPlaylistId === playlist.id ? <LoaderCircle size={17} className="animate-spin"/> : <Plus size={17} className="text-accent"/>}
+                  </button>
+                ))}
+              </div>
+            ) : !playlistError ? (
+              <div className="mt-5 rounded-xl border border-dashed border-white/10 p-5 text-center">
+                <p className="text-sm text-zinc-300">У тебя пока нет плейлистов.</p>
+                <Link href="/playlists" onClick={() => setPlaylistPickerTrack(null)} className="mt-3 inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-black"><Plus size={15}/> Создать плейлист</Link>
+              </div>
+            ) : null}
+
+            <div className="mt-4 flex justify-end">
+              <Link href="/playlists" onClick={() => setPlaylistPickerTrack(null)} className="text-xs text-violet-300 hover:text-violet-200">Управление плейлистами</Link>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

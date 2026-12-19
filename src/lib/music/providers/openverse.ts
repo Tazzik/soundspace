@@ -96,6 +96,46 @@ function mapOpenverseItem(item: OpenverseAudio): CatalogTrack | null {
   };
 }
 
+
+/** Resolve a catalog record again on the server before persisting it.
+ * This prevents the browser from submitting an arbitrary audio URL or forged
+ * attribution metadata to a playlist.
+ */
+export async function getOpenverseTrack(trackId: string): Promise<CatalogTrack | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(trackId)) return null;
+
+  const url = new URL(`https://api.openverse.org/v1/audio/${encodeURIComponent(trackId)}/`);
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'SoundSpace-private-beta/0.5 (playlist catalog validation)',
+      },
+      signal: AbortSignal.timeout(12000),
+      cache: 'no-store',
+    });
+  } catch (error) {
+    const message = error instanceof Error && error.name === 'TimeoutError'
+      ? 'Openverse не ответил за 12 секунд.'
+      : 'Не удалось соединиться с Openverse.';
+    throw new ProviderUnavailableError(message, 503, 'openverse');
+  }
+
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    const message = response.status === 429
+      ? 'Openverse временно ограничил частоту запросов. Попробуйте позже.'
+      : response.status >= 500
+        ? `Openverse временно недоступен (HTTP ${response.status}).`
+        : `Openverse отклонил запрос (HTTP ${response.status}).`;
+    throw new ProviderUnavailableError(message, response.status, 'openverse');
+  }
+
+  const item = (await response.json()) as OpenverseAudio;
+  return mapOpenverseItem(item);
+}
+
 export async function searchOpenverse(
   query: string,
   page = 1,
