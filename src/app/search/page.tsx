@@ -6,6 +6,7 @@ import {
   AlertCircle,
   ExternalLink,
   Headphones,
+  Heart,
   LoaderCircle,
   ListPlus,
   X,
@@ -101,6 +102,7 @@ export default function SearchPage() {
   const [loadingPlaylists, setLoadingPlaylists] = useState(false);
   const [savingPlaylistId, setSavingPlaylistId] = useState<string | null>(null);
   const [playlistError, setPlaylistError] = useState<string | null>(null);
+  const [savingLibraryTrackId, setSavingLibraryTrackId] = useState<string | null>(null);
   const { enqueue, playTrack } = usePlayer();
 
   useEffect(() => {
@@ -176,6 +178,31 @@ export default function SearchPage() {
       setUserPlaylists([]);
     } finally {
       setLoadingPlaylists(false);
+    }
+  }
+
+  async function saveToLibrary(track: CatalogTrack) {
+    setSavingLibraryTrackId(track.id);
+    setNotice(null);
+    setError(null);
+    try {
+      const response = await fetch('/api/library', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          providerId: track.providerId,
+          providerTrackId: track.providerTrackId,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Не удалось сохранить композицию.');
+      setNotice(data.alreadySaved
+        ? `«${track.title}» уже есть в твоей библиотеке.`
+        : `«${track.title}» добавлена в твою библиотеку.`);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Не удалось сохранить композицию.');
+    } finally {
+      setSavingLibraryTrackId(null);
     }
   }
 
@@ -347,10 +374,19 @@ export default function SearchPage() {
                     </button>
                     <button
                       type="button"
-                      disabled={!playerTrack}
-                      title={!playerTrack ? 'Эта запись доступна только как информация, без воспроизводимого аудио.' : 'Сохранить в один из твоих плейлистов'}
+                      disabled={savingLibraryTrackId === track.id}
+                      title="Сохранить композицию в личную библиотеку"
+                      onClick={() => void saveToLibrary(track)}
+                      className="inline-flex items-center gap-2 rounded-xl border border-rose-300/20 px-4 py-2.5 text-xs font-semibold text-rose-200 hover:bg-rose-300/10 disabled:cursor-wait disabled:opacity-50"
+                    >
+                      {savingLibraryTrackId === track.id ? <LoaderCircle size={15} className="animate-spin" /> : <Heart size={15} />}
+                      В библиотеку
+                    </button>
+                    <button
+                      type="button"
+                      title="Добавить композицию в один из твоих плейлистов"
                       onClick={() => void openPlaylistPicker(track)}
-                      className="inline-flex items-center gap-2 rounded-xl border border-violet-300/20 px-4 py-2.5 text-xs font-semibold text-violet-200 hover:bg-violet-300/10 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="inline-flex items-center gap-2 rounded-xl border border-violet-300/20 px-4 py-2.5 text-xs font-semibold text-violet-200 hover:bg-violet-300/10"
                     >
                       <ListPlus size={15} /> В плейлист
                     </button>
