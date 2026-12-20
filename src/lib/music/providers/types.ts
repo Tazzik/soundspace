@@ -3,7 +3,9 @@ export type MusicProviderId =
   | 'openverse'
   | 'apple-music'
   | 'soundcloud'
-  | 'licensed-partner';
+  | 'licensed-partner'
+  | 'yandex-music'
+  | 'vk-music';
 
 export type ProviderReadiness =
   | 'available'
@@ -15,13 +17,14 @@ export type ProviderStatus = {
   id: MusicProviderId;
   name: string;
   readiness: ProviderReadiness;
-  capability: 'local-playback' | 'catalog-and-playback' | 'catalog-only' | 'external-sdk';
+  capability: 'local-playback' | 'catalog-and-playback' | 'catalog-only' | 'external-sdk' | 'official-link-and-embed' | 'official-link';
   description: string;
 };
 
 export type CatalogPlayback =
   | { kind: 'html-audio'; url: string }
   | { kind: 'external-sdk'; providerTrackId: string }
+  | { kind: 'external-embed'; url: string }
   | { kind: 'none'; reason: string };
 
 export type CatalogTrack = {

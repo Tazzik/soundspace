@@ -17,6 +17,7 @@ import {
   RadioTower,
 } from 'lucide-react';
 import { usePlayer, type Track } from '@/components/player-provider';
+import ProviderLinkImporter from '@/components/provider-link-importer';
 
 type CatalogTrack = {
   id: string;
@@ -248,8 +249,10 @@ export default function SearchPage() {
       <p className="text-xs font-semibold uppercase tracking-[.25em] text-accent">Гибридный музыкальный каталог</p>
       <h1 className="mt-2 text-3xl font-bold md:text-4xl">Поиск музыки</h1>
       <p className="mt-3 max-w-2xl text-sm leading-6 text-zinc-400">
-        SoundSpace объединяет независимые музыкальные источники. Поиск, права на запись и возможность воспроизведения проверяются отдельно.
+        Ищи привычные композиции в Яндекс Музыке и VK, сохраняй официальные ссылки и встраиваемые плееры в свою библиотеку SoundSpace.
       </p>
+
+      <ProviderLinkImporter />
 
       {providers.length > 0 && (
         <div className="mt-5 rounded-2xl border border-white/10 bg-panel p-4">
@@ -272,7 +275,11 @@ export default function SearchPage() {
         </div>
       )}
 
-      <form onSubmit={handleSearch} className="mt-6 flex flex-col gap-2 sm:flex-row">
+      <div className="mt-8 border-t border-white/10 pt-6">
+        <h2 className="text-lg font-semibold">Дополнительный каталог открытой музыки</h2>
+        <p className="mt-1 text-xs text-zinc-500">Ниже остаётся поиск Openverse для независимой музыки с открытыми лицензиями.</p>
+      </div>
+      <form onSubmit={handleSearch} className="mt-4 flex flex-col gap-2 sm:flex-row">
         <div className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl border border-white/10 bg-panel px-4 py-4 focus-within:border-violet-400/60">
           <Search className="shrink-0 text-zinc-500" size={20} />
           <input
@@ -297,7 +304,7 @@ export default function SearchPage() {
       <div className="mt-4 flex items-start gap-2 rounded-xl border border-sky-300/15 bg-sky-300/5 p-3 text-xs leading-5 text-zinc-300">
         <Headphones className="mt-0.5 shrink-0 text-sky-300" size={16} />
         <p>
-          Сейчас в поиске используется Openverse. Apple Music и SoundCloud показаны как будущие интеграции: они не начнут работать автоматически только от наличия карточки в интерфейсе. Для каждого внешнего источника отдельно проверяются доступ, авторизация, атрибуция и права использования.
+          Openverse — дополнительный источник независимой музыки. Яндекс Музыка и VK открываются через официальные страницы и ссылки, а для Яндекс Музыки можно сохранить официальный встраиваемый плеер. SoundSpace не извлекает закрытые аудиоссылки и не обходит ограничения сервисов.
         </p>
       </div>
 

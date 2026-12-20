@@ -9,7 +9,7 @@ const COMMERCIAL_REUSE_LICENSES = new Set(['cc0', 'pdm', 'by', 'by-sa', 'by-nd']
 
 const LIBRARY_COLUMNS = [
   'id', 'provider_id', 'provider_track_id', 'title', 'artist', 'album',
-  'duration_ms', 'artwork_url', 'playback_kind', 'playback_url',
+  'duration_ms', 'artwork_url', 'playback_kind', 'playback_url', 'embed_url',
   'playback_reason', 'landing_url', 'creator_url', 'license',
   'license_version', 'license_url', 'attribution', 'source_name',
   'filetype', 'saved_at',

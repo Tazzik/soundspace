@@ -44,6 +44,20 @@ export function getMusicProviderStatuses(): ProviderStatus[] {
         : 'Запланирован. Нужны одобренный API-доступ и проверка разрешённого сценария использования.',
     },
     {
+      id: 'yandex-music',
+      name: 'Яндекс Музыка',
+      readiness: 'available',
+      capability: 'official-link-and-embed',
+      description: 'Поиск открывается в Яндекс Музыке. Отдельные композиции можно сохранить по официальной ссылке или HTML-коду и воспроизводить через встроенный плеер Яндекса.',
+    },
+    {
+      id: 'vk-music',
+      name: 'VK Музыка',
+      readiness: 'available',
+      capability: 'official-link',
+      description: 'Можно сохранять официальные ссылки на аудиозаписи и открывать их во VK. Встроенное воспроизведение через SoundSpace пока не подключено.',
+    },
+    {
       id: 'licensed-partner',
       name: 'Лицензированный партнёр',
       readiness: 'planned',

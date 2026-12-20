@@ -28,7 +28,7 @@ export async function GET(_request: Request, context: RouteContext) {
 
     const { data: items, error: itemsError } = await supabase
       .from('playlist_items')
-      .select('id, provider_id, provider_track_id, title, artist, album, duration_ms, artwork_url, playback_kind, playback_url, playback_reason, landing_url, creator_url, license, license_version, license_url, attribution, source_name, filetype, position, created_at')
+      .select('id, provider_id, provider_track_id, title, artist, album, duration_ms, artwork_url, playback_kind, playback_url, embed_url, playback_reason, landing_url, creator_url, license, license_version, license_url, attribution, source_name, filetype, position, created_at')
       .eq('playlist_id', id)
       .order('position', { ascending: true })
       .order('created_at', { ascending: true });
