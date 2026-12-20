@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase-server';
-import { getOpenverseTrack } from '@/lib/music/providers/openverse';
+import { resolveCatalogTrack } from '@/lib/music/providers/resolve';
 import { ProviderUnavailableError } from '@/lib/music/providers/types';
 
 export const dynamic = 'force-dynamic';
-
-const COMMERCIAL_REUSE_LICENSES = new Set(['cc0', 'pdm', 'by', 'by-sa', 'by-nd']);
 
 const LIBRARY_COLUMNS = [
   'id', 'provider_id', 'provider_track_id', 'title', 'artist', 'album',
@@ -53,19 +51,13 @@ export async function POST(request: NextRequest) {
       providerTrackId?: unknown;
     } | null;
 
-    if (body?.providerId !== 'openverse' || typeof body.providerTrackId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.providerTrackId)) {
-      return NextResponse.json({ error: 'Этот музыкальный источник пока не поддерживает сохранение в библиотеку.' }, { status: 400 });
-    }
-
     // Resolve metadata on the server. Never trust a client-supplied audio URL,
     // license, attribution, or provider metadata.
-    const track = await getOpenverseTrack(body.providerTrackId);
-    if (!track) {
-      return NextResponse.json({ error: 'Композиция больше не найдена в каталоге.' }, { status: 404 });
+    const resolved = await resolveCatalogTrack(body?.providerId, body?.providerTrackId);
+    if (!resolved.ok) {
+      return NextResponse.json({ error: resolved.error }, { status: resolved.status });
     }
-    if (!track.license || !COMMERCIAL_REUSE_LICENSES.has(track.license.toLowerCase())) {
-      return NextResponse.json({ error: 'Лицензия этой композиции не подходит для текущей версии каталога.' }, { status: 422 });
-    }
+    const track = resolved.track;
 
     const playbackKind = track.playback.kind;
     const playbackUrl = playbackKind === 'html-audio' ? track.playback.url : null;

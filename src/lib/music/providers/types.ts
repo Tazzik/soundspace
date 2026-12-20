@@ -5,7 +5,8 @@ export type MusicProviderId =
   | 'soundcloud'
   | 'licensed-partner'
   | 'yandex-music'
-  | 'vk-music';
+  | 'vk-music'
+  | 'youtube';
 
 export type ProviderReadiness =
   | 'available'

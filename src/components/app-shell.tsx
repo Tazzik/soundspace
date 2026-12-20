@@ -3,24 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
-import {
-  AudioLines,
-  Home,
-  Library,
-  ListMusic,
-  Pause,
-  Play,
-  Search,
-  SkipBack,
-  SkipForward,
-  UserRound,
-  Volume2,
-  VolumeX,
-  Shuffle,
-  Repeat,
-  X,
-  Trash2,
-} from 'lucide-react';
+import { AudioLines, Home, Library, ListMusic, Pause, Play, Search, SkipBack, SkipForward, UserRound, Volume2, VolumeX, Shuffle, Repeat, X, Trash2 } from 'lucide-react';
 import { usePlayer } from './player-provider';
 
 const links = [
@@ -29,6 +12,13 @@ const links = [
   { href: '/library', label: 'Моя библиотека', icon: Library },
   { href: '/playlists', label: 'Плейлисты', icon: ListMusic },
 ];
+
+// Covers are either a CSS gradient (local files) or a https image URL (search results).
+function coverBackground(cover: string | undefined, fallback: string) {
+  if (!cover) return fallback;
+  if (cover.startsWith('https://')) return `url("${cover.replace(/"/g, '%22')}") center / cover no-repeat`;
+  return cover;
+}
 
 function formatTime(seconds: number) {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
@@ -51,8 +41,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     shuffle,
     repeatMode,
     error,
-    externalEmbed,
-    closeExternalEmbed,
     toggle,
     nextTrack,
     previousTrack,
@@ -90,22 +78,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </nav>
           <div className="mt-8 rounded-2xl border border-white/10 bg-panel p-4">
             <p className="text-sm font-semibold">Твоя музыка — вместе</p>
-            <p className="mt-2 text-xs leading-5 text-zinc-400">Сейчас проверяем плеер на локальных аудиофайлах. Совместные плейлисты появятся следующим этапом.</p>
+            <p className="mt-2 text-xs leading-5 text-zinc-400">Ищи треки по названию, собирай очередь и плейлисты. Совместные плейлисты с друзьями — следующий этап.</p>
           </div>
         </aside>
 
-        <main className={`min-w-0 flex-1 px-4 pt-7 md:px-8 ${externalEmbed ? 'pb-[320px]' : 'pb-48 md:pb-36'}`}>{children}</main>
+        <main className="min-w-0 flex-1 px-4 pb-48 pt-7 md:px-8 md:pb-36">{children}</main>
       </div>
 
-      {!externalEmbed && <nav className="fixed inset-x-0 bottom-[112px] z-30 grid grid-cols-4 border-t border-white/10 bg-[#15151b]/95 px-2 py-2 backdrop-blur md:hidden">
+      <nav className="fixed inset-x-0 bottom-[112px] z-30 grid grid-cols-4 border-t border-white/10 bg-[#15151b]/95 px-2 py-2 backdrop-blur md:hidden">
         {links.map(({ href, label, icon: Icon }) => (
           <Link key={href} href={href} className={`flex flex-col items-center gap-1 py-1 text-[10px] ${pathname === href ? 'text-accent' : 'text-zinc-500'}`}>
             <Icon size={19} />{label}
           </Link>
         ))}
-      </nav>}
+      </nav>
 
-      {queueOpen && !externalEmbed && (
+      {queueOpen && (
         <section className="fixed bottom-[190px] right-4 z-50 w-[min(420px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-white/10 bg-[#202027] shadow-2xl md:bottom-28 md:right-8" aria-label="Очередь воспроизведения">
           <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
             <div>
@@ -120,17 +108,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="max-h-72 overflow-y-auto p-2">
             {current && (
               <div className="mb-2 flex items-center gap-3 rounded-xl bg-violet-400/10 p-3">
-                <div className="h-9 w-9 shrink-0 rounded-lg" style={{ background: current.cover || 'linear-gradient(135deg,#7c3aed,#0ea5e9)' }} />
+                <div className="h-9 w-9 shrink-0 rounded-lg" style={{ background: coverBackground(current.cover, 'linear-gradient(135deg,#7c3aed,#0ea5e9)') }} />
                 <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{current.title}</p><p className="truncate text-xs text-zinc-400">Сейчас играет · {current.artist}</p></div>
               </div>
             )}
             {queue.length === 0 ? (
-              <p className="px-3 py-6 text-center text-sm text-zinc-500">Следующих треков пока нет. Добавь несколько файлов на главной странице.</p>
+              <p className="px-3 py-6 text-center text-sm text-zinc-500">Следующих треков пока нет. Найди музыку в поиске и нажми «В очередь».</p>
             ) : queue.map((track, index) => (
               <div key={track.id} className="flex items-center gap-2 rounded-xl px-2 py-2 hover:bg-white/5">
                 <span className="w-4 text-xs text-zinc-600">{index + 1}</span>
                 <button type="button" onClick={() => playTrack(track)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-                  <div className="h-9 w-9 shrink-0 rounded-lg" style={{ background: track.cover || 'linear-gradient(135deg,#7c3aed,#0ea5e9)' }} />
+                  <div className="h-9 w-9 shrink-0 rounded-lg" style={{ background: coverBackground(track.cover, 'linear-gradient(135deg,#7c3aed,#0ea5e9)') }} />
                   <div className="min-w-0 flex-1"><p className="truncate text-sm">{track.title}</p><p className="truncate text-xs text-zinc-500">{track.artist}</p></div>
                 </button>
                 <button onClick={() => removeFromQueue(track.id)} aria-label={`Убрать ${track.title} из очереди`} className="rounded-lg p-2 text-zinc-500 hover:bg-white/10 hover:text-white"><Trash2 size={15} /></button>
@@ -141,41 +129,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       <footer className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#19191f]/98 px-3 py-3 shadow-[0_-8px_30px_rgba(0,0,0,.2)] backdrop-blur md:px-6">
-        {externalEmbed ? (
-          <div className="mx-auto max-w-[980px]">
-            <div className="mb-2 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold">{externalEmbed.title}</p>
-                <p className="truncate text-xs text-zinc-400">{externalEmbed.artist} · {externalEmbed.sourceLabel || 'Яндекс Музыка'}</p>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                {externalEmbed.landingUrl && (
-                  <a href={externalEmbed.landingUrl} target="_blank" rel="noreferrer" className="rounded-lg border border-white/10 px-3 py-2 text-xs text-zinc-300 hover:bg-white/5">Источник</a>
-                )}
-                <button type="button" onClick={closeExternalEmbed} className="rounded-lg border border-white/10 px-3 py-2 text-xs text-zinc-300 hover:bg-white/5">Закрыть</button>
-              </div>
-            </div>
-            <iframe
-              key={externalEmbed.id}
-              src={externalEmbed.embedUrl}
-              title={`${externalEmbed.title} — ${externalEmbed.artist} в Яндекс Музыке`}
-              className="h-[180px] w-full rounded-xl border border-white/10 bg-black"
-              allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-              allowFullScreen
-              loading="eager"
-              referrerPolicy="strict-origin-when-cross-origin"
-            />
-            <p className="mt-1 text-[10px] text-zinc-500">Официальный встроенный плеер Яндекс Музыки. Управление воспроизведением и доступность трека определяются Яндексом.</p>
-          </div>
-        ) : (
-
-        <>
         <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex min-w-0 flex-1 basis-[42%] items-center gap-3 md:basis-1/4">
-            <div className="h-11 w-11 shrink-0 rounded-lg" style={{ background: current?.cover || 'linear-gradient(135deg,#272033,#16334b)' }} />
+            <div className="h-11 w-11 shrink-0 rounded-lg" style={{ background: coverBackground(current?.cover, 'linear-gradient(135deg,#272033,#16334b)') }} />
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold">{current?.title ?? 'Ничего не воспроизводится'}</p>
-              <p className="truncate text-xs text-zinc-500">{current?.artist ?? 'Добавь аудиофайл на главной'}</p>
+              <p className="truncate text-xs text-zinc-500">{current?.artist ?? 'Найди трек в поиске'}</p>
             </div>
           </div>
 
@@ -216,8 +175,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
         {error && <div role="alert" className="mx-auto mt-2 max-w-[1500px] text-xs text-rose-300">{error}</div>}
         {current?.sourceLabel && <div className="mx-auto mt-1 max-w-[1500px] text-[10px] text-zinc-600">Источник: {current.sourceLabel}</div>}
-        </>
-        )}
       </footer>
     </div>
   );

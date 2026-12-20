@@ -1,12 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase-server';
-import { getOpenverseTrack } from '@/lib/music/providers/openverse';
+import { resolveCatalogTrack } from '@/lib/music/providers/resolve';
 import { ProviderUnavailableError } from '@/lib/music/providers/types';
 
 export const dynamic = 'force-dynamic';
 type RouteContext = { params: Promise<{ id: string }> };
-
-const COMMERCIAL_REUSE_LICENSES = new Set(['cc0', 'pdm', 'by', 'by-sa', 'by-nd']);
 
 export async function POST(request: NextRequest, context: RouteContext) {
   try {
@@ -18,8 +16,8 @@ export async function POST(request: NextRequest, context: RouteContext) {
     }
 
     const body = await request.json().catch(() => null) as { providerId?: unknown; providerTrackId?: unknown } | null;
-    if (body?.providerId !== 'openverse' || typeof body.providerTrackId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.providerTrackId)) {
-      return NextResponse.json({ error: 'Пока можно добавлять только найденные в Openverse композиции.' }, { status: 400 });
+    if (typeof body?.providerId !== 'string' || typeof body.providerTrackId !== 'string') {
+      return NextResponse.json({ error: 'Не указана композиция.' }, { status: 400 });
     }
 
     const { data: playlist, error: playlistError } = await supabase
@@ -28,11 +26,11 @@ export async function POST(request: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: 'Плейлист не найден или у вас нет к нему доступа.' }, { status: 404 });
     }
 
-    const track = await getOpenverseTrack(body.providerTrackId);
-    if (!track) return NextResponse.json({ error: 'Композиция больше не найдена в каталоге.' }, { status: 404 });
-    if (!track.license || !COMMERCIAL_REUSE_LICENSES.has(track.license.toLowerCase())) {
-      return NextResponse.json({ error: 'Лицензия этой композиции не подходит для добавления в текущий каталог SoundSpace.' }, { status: 422 });
+    const resolved = await resolveCatalogTrack(body.providerId, body.providerTrackId);
+    if (!resolved.ok) {
+      return NextResponse.json({ error: resolved.error }, { status: resolved.status });
     }
+    const track = resolved.track;
 
     const { data: lastItem, error: positionError } = await supabase
       .from('playlist_items')

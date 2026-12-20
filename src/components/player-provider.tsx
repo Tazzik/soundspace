@@ -13,20 +13,17 @@ import {
 
 type RepeatMode = 'off' | 'all' | 'one';
 
-export type ExternalEmbedTrack = {
-  id: string;
-  title: string;
-  artist: string;
-  embedUrl: string;
-  landingUrl?: string | null;
-  sourceLabel?: string;
-};
-
 export type Track = {
   id: string;
   title: string;
   artist: string;
+  /** Direct audio URL for HTML Audio tracks. Empty for YouTube tracks. */
   src: string;
+  /** Defaults to 'audio'. */
+  kind?: 'audio' | 'youtube';
+  /** YouTube video id, required when kind is 'youtube'. */
+  videoId?: string;
+  /** A https image URL or a CSS gradient. */
   cover?: string;
   duration?: number;
   sourceLabel?: string;
@@ -43,9 +40,6 @@ type PlayerContextValue = {
   shuffle: boolean;
   repeatMode: RepeatMode;
   error: string | null;
-  externalEmbed: ExternalEmbedTrack | null;
-  playExternalEmbed: (track: ExternalEmbedTrack) => void;
-  closeExternalEmbed: () => void;
   setTrack: (track: Track) => void;
   playTrack: (track: Track) => void;
   toggle: () => void;
@@ -63,6 +57,87 @@ type PlayerContextValue = {
   clearError: () => void;
 };
 
+/* ---------- Minimal typings for the YouTube IFrame Player API ---------- */
+
+type YTPlayer = {
+  loadVideoById: (options: { videoId: string; startSeconds?: number }) => void;
+  playVideo: () => void;
+  pauseVideo: () => void;
+  stopVideo: () => void;
+  seekTo: (seconds: number, allowSeekAhead: boolean) => void;
+  setVolume: (volume: number) => void;
+  mute: () => void;
+  unMute: () => void;
+  getCurrentTime: () => number;
+  getDuration: () => number;
+  getPlayerState: () => number;
+};
+
+type YTEvent = { data: number };
+
+type YTNamespace = {
+  Player: new (
+    element: HTMLElement,
+    options: {
+      width?: string | number;
+      height?: string | number;
+      playerVars?: Record<string, string | number>;
+      events?: {
+        onReady?: () => void;
+        onStateChange?: (event: YTEvent) => void;
+        onError?: (event: YTEvent) => void;
+      };
+    },
+  ) => YTPlayer;
+};
+
+declare global {
+  interface Window {
+    YT?: YTNamespace;
+    onYouTubeIframeAPIReady?: () => void;
+  }
+}
+
+const YT_ENDED = 0;
+const YT_PLAYING = 1;
+const YT_PAUSED = 2;
+const YT_BUFFERING = 3;
+
+const YT_ERRORS: Record<number, string> = {
+  2: 'YouTube не принял идентификатор видео.',
+  5: 'Плеер YouTube не смог воспроизвести это видео.',
+  100: 'Видео удалено или скрыто автором.',
+  101: 'Автор запретил встраивание этого видео.',
+  150: 'Автор запретил встраивание этого видео.',
+};
+
+let youTubeApiPromise: Promise<void> | null = null;
+
+function loadYouTubeApi(): Promise<void> {
+  if (typeof window === 'undefined') return Promise.reject(new Error('YouTube API доступен только в браузере'));
+  if (window.YT?.Player) return Promise.resolve();
+  if (youTubeApiPromise) return youTubeApiPromise;
+
+  youTubeApiPromise = new Promise<void>((resolve, reject) => {
+    const previous = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      previous?.();
+      resolve();
+    };
+
+    const script = document.createElement('script');
+    script.src = 'https://www.youtube.com/iframe_api';
+    script.async = true;
+    script.onerror = () => {
+      youTubeApiPromise = null;
+      reject(new Error('Скрипт YouTube не загрузился'));
+    };
+    document.head.appendChild(script);
+  });
+
+  return youTubeApiPromise;
+}
+
 const PlayerContext = createContext<PlayerContextValue | null>(null);
 
 function makeLocalTrack(file: File): Track {
@@ -76,6 +151,7 @@ function makeLocalTrack(file: File): Track {
     title,
     artist: 'Локальный файл',
     src: URL.createObjectURL(file),
+    kind: 'audio',
     cover: 'linear-gradient(135deg, #7c3aed 0%, #0ea5e9 100%)',
     sourceLabel: 'Только на этом устройстве',
   };
@@ -83,6 +159,11 @@ function makeLocalTrack(file: File): Track {
 
 export function PlayerProvider({ children }: { children: ReactNode }) {
   const audioRef = useRef<HTMLAudioElement>(null);
+  const ytHostRef = useRef<HTMLDivElement>(null);
+  const ytPlayerRef = useRef<YTPlayer | null>(null);
+  const ytPromiseRef = useRef<Promise<YTPlayer> | null>(null);
+  const ytStateRef = useRef<(code: number) => void>(() => {});
+  const ytErrorRef = useRef<(code: number) => void>(() => {});
   const localUrlsRef = useRef<string[]>([]);
   const currentRef = useRef<Track | null>(null);
   const queueRef = useRef<Track[]>([]);
@@ -102,7 +183,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [shuffle, setShuffle] = useState(false);
   const [repeatMode, setRepeatMode] = useState<RepeatMode>('off');
   const [error, setError] = useState<string | null>(null);
-  const [externalEmbed, setExternalEmbed] = useState<ExternalEmbedTrack | null>(null);
 
   const updateCurrent = useCallback((track: Track | null) => {
     currentRef.current = track;
@@ -114,10 +194,50 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setQueue(tracks);
   }, []);
 
+  // The YouTube player is created once and lives in the root layout, so it
+  // keeps playing while the user navigates between pages.
+  const getYouTubePlayer = useCallback((): Promise<YTPlayer> => {
+    if (ytPromiseRef.current) return ytPromiseRef.current;
+
+    const promise = loadYouTubeApi().then(() => new Promise<YTPlayer>((resolve, reject) => {
+      const host = ytHostRef.current;
+      if (!host || !window.YT) {
+        reject(new Error('Контейнер плеера YouTube недоступен'));
+        return;
+      }
+
+      // YouTube replaces the element it is given, so give it a child that
+      // React does not manage.
+      const target = document.createElement('div');
+      host.appendChild(target);
+
+      const player: YTPlayer = new window.YT.Player(target, {
+        width: '100%',
+        height: '100%',
+        playerVars: { playsinline: 1, rel: 0, origin: window.location.origin },
+        events: {
+          onReady: () => {
+            ytPlayerRef.current = player;
+            resolve(player);
+          },
+          onStateChange: (event) => ytStateRef.current(event.data),
+          onError: (event) => ytErrorRef.current(event.data),
+        },
+      });
+    }));
+
+    ytPromiseRef.current = promise;
+    promise.catch(() => {
+      if (ytPromiseRef.current === promise) ytPromiseRef.current = null;
+    });
+    return promise;
+  }, []);
+
   const startTrack = useCallback((track: Track) => {
-    setExternalEmbed(null);
-    if (!track.src) {
-      setError('У этой композиции пока нет доступного аудиоисточника.');
+    const isYouTube = track.kind === 'youtube';
+
+    if (isYouTube ? !track.videoId : !track.src) {
+      setError('У этой композиции нет доступного источника звука.');
       setIsPlaying(false);
       return;
     }
@@ -128,6 +248,29 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setError(null);
 
     const audio = audioRef.current;
+
+    if (isYouTube) {
+      if (audio) audio.pause();
+      setIsPlaying(false); // the player's state events switch this to true
+
+      void getYouTubePlayer()
+        .then((player) => {
+          // A newer track may have been selected while the player was loading.
+          if (currentRef.current?.id !== track.id) return;
+          player.setVolume(Math.round(volumeRef.current * 100));
+          if (mutedRef.current) player.mute(); else player.unMute();
+          player.loadVideoById({ videoId: track.videoId as string });
+        })
+        .catch(() => {
+          setIsPlaying(false);
+          setError('Не удалось загрузить плеер YouTube. Проверь соединение и расширения, которые блокируют встроенные плееры.');
+        });
+      return;
+    }
+
+    // Switching from YouTube to a file: stop the video first.
+    try { ytPlayerRef.current?.stopVideo(); } catch { /* player not ready */ }
+
     if (!audio) {
       setError('Аудиоплеер ещё не готов. Обнови страницу и попробуй снова.');
       setIsPlaying(false);
@@ -152,45 +295,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     } else {
       setIsPlaying(true);
     }
-  }, [updateCurrent]);
-
-  const playExternalEmbed = useCallback((track: ExternalEmbedTrack) => {
-    let parsed: URL;
-    try {
-      parsed = new URL(track.embedUrl);
-    } catch {
-      setError('Некорректная ссылка встроенного плеера.');
-      return;
-    }
-
-    const isAllowedYandexEmbed =
-      parsed.protocol === 'https:' &&
-      ['music.yandex.ru', 'music.yandex.com'].includes(parsed.hostname.toLowerCase()) &&
-      parsed.pathname === '/iframe/' &&
-      /^#track\/\d+\/\d+\/?$/.test(parsed.hash);
-
-    if (!isAllowedYandexEmbed) {
-      setError('Поддерживаются только официальные ссылки на встроенный плеер Яндекс Музыки.');
-      return;
-    }
-
-    audioRef.current?.pause();
-    setIsPlaying(false);
-    setError(null);
-    setExternalEmbed({ ...track, embedUrl: parsed.toString() });
-  }, []);
-
-  const closeExternalEmbed = useCallback(() => {
-    // Unmounting the official iframe stops its playback.
-    setExternalEmbed(null);
-  }, []);
+  }, [getYouTubePlayer, updateCurrent]);
 
   const playTrack = useCallback((track: Track) => {
-    setExternalEmbed(null);
     updateQueue(queueRef.current.filter((item) => item.id !== track.id));
     if (currentRef.current && currentRef.current.id !== track.id) {
       historyRef.current = [...historyRef.current, currentRef.current];
-      }
+    }
     startTrack(track);
   }, [startTrack, updateQueue]);
 
@@ -250,32 +361,58 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, [startTrack, updateQueue]);
 
   const previousTrack = useCallback(() => {
+    const currentItem = currentRef.current;
     const audio = audioRef.current;
-    if (audio && audio.currentTime > 3) {
-      audio.currentTime = 0;
+    const youtube = ytPlayerRef.current;
+    const isYouTube = currentItem?.kind === 'youtube';
+
+    const position = isYouTube
+      ? (youtube?.getCurrentTime() ?? 0)
+      : (audio?.currentTime ?? 0);
+
+    const restart = () => {
+      if (isYouTube) youtube?.seekTo(0, true);
+      else if (audio) audio.currentTime = 0;
       setCurrentTime(0);
+    };
+
+    if (position > 3) {
+      restart();
       return;
     }
 
     const previous = historyRef.current[historyRef.current.length - 1];
     if (!previous) {
-      if (audio) audio.currentTime = 0;
-      setCurrentTime(0);
+      restart();
       return;
     }
 
     historyRef.current = historyRef.current.slice(0, -1);
-    const currentItem = currentRef.current;
     if (currentItem) updateQueue([currentItem, ...queueRef.current]);
     startTrack(previous);
   }, [startTrack, updateQueue]);
 
   const toggle = useCallback(() => {
-    const audio = audioRef.current;
-    if (!audio || !currentRef.current) {
-      setError('Сначала добавь аудиофайл на главной странице.');
+    const currentItem = currentRef.current;
+    if (!currentItem) {
+      setError('Сначала найди трек в поиске или добавь аудиофайл на главной.');
       return;
     }
+
+    if (currentItem.kind === 'youtube') {
+      const player = ytPlayerRef.current;
+      if (!player) {
+        setError('Плеер YouTube ещё загружается. Попробуй через секунду.');
+        return;
+      }
+      const state = player.getPlayerState();
+      if (state === YT_PLAYING || state === YT_BUFFERING) player.pauseVideo();
+      else player.playVideo();
+      return;
+    }
+
+    const audio = audioRef.current;
+    if (!audio) return;
 
     if (audio.paused) {
       const playRequest = audio.play();
@@ -297,8 +434,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const seek = useCallback((time: number) => {
+    if (!Number.isFinite(time)) return;
+
+    if (currentRef.current?.kind === 'youtube') {
+      const player = ytPlayerRef.current;
+      if (!player) return;
+      const safeTime = Math.max(0, time);
+      player.seekTo(safeTime, true);
+      setCurrentTime(safeTime);
+      return;
+    }
+
     const audio = audioRef.current;
-    if (!audio || !Number.isFinite(time)) return;
+    if (!audio) return;
     const safeTime = Math.max(0, Math.min(time, Number.isFinite(audio.duration) ? audio.duration : time));
     audio.currentTime = safeTime;
     setCurrentTime(safeTime);
@@ -308,14 +456,18 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const safeVolume = Math.max(0, Math.min(1, nextVolume));
     volumeRef.current = safeVolume;
     setVolumeState(safeVolume);
+
+    const youtube = ytPlayerRef.current;
+    youtube?.setVolume(Math.round(safeVolume * 100));
+
     const audio = audioRef.current;
-    if (audio) {
-      audio.volume = safeVolume;
-      if (safeVolume > 0 && mutedRef.current) {
-        mutedRef.current = false;
-        setIsMuted(false);
-        audio.muted = false;
-      }
+    if (audio) audio.volume = safeVolume;
+
+    if (safeVolume > 0 && mutedRef.current) {
+      mutedRef.current = false;
+      setIsMuted(false);
+      if (audio) audio.muted = false;
+      youtube?.unMute();
     }
   }, []);
 
@@ -324,6 +476,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     mutedRef.current = nextMuted;
     setIsMuted(nextMuted);
     if (audioRef.current) audioRef.current.muted = nextMuted;
+    const youtube = ytPlayerRef.current;
+    if (youtube) {
+      if (nextMuted) youtube.mute(); else youtube.unMute();
+    }
   }, []);
 
   const toggleShuffle = useCallback(() => {
@@ -371,7 +527,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       return 0;
     }
 
-    setExternalEmbed(null);
     const tracks = selected.map((file) => {
       const track = makeLocalTrack(file);
       localUrlsRef.current.push(track.src);
@@ -391,6 +546,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const handleEnded = useCallback(() => {
     if (repeatModeRef.current === 'one' && currentRef.current) {
+      if (currentRef.current.kind === 'youtube') {
+        const player = ytPlayerRef.current;
+        if (player) {
+          player.seekTo(0, true);
+          player.playVideo();
+        }
+        return;
+      }
       const audio = audioRef.current;
       if (audio) {
         audio.currentTime = 0;
@@ -411,6 +574,63 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setCurrentTime(0);
   }, [nextTrack]);
 
+  // Event handlers registered once inside the YouTube player read the latest
+  // callbacks through refs, so they never act on stale state.
+  useEffect(() => {
+    ytStateRef.current = (code: number) => {
+      if (currentRef.current?.kind !== 'youtube') return;
+
+      if (code === YT_PLAYING) {
+        setIsPlaying(true);
+        setError(null);
+        const total = ytPlayerRef.current?.getDuration() ?? 0;
+        if (total > 0) setDuration(total);
+      } else if (code === YT_PAUSED) {
+        setIsPlaying(false);
+      } else if (code === YT_ENDED) {
+        handleEnded();
+      }
+    };
+
+    ytErrorRef.current = (code: number) => {
+      if (currentRef.current?.kind !== 'youtube') return;
+
+      const failedId = currentRef.current.id;
+      const hasNext = queueRef.current.length > 0;
+      setIsPlaying(false);
+      setError(`${YT_ERRORS[code] ?? 'Ошибка плеера YouTube.'}${hasNext ? ' Переключаю на следующий трек.' : ''}`);
+
+      if (hasNext) {
+        window.setTimeout(() => {
+          if (currentRef.current?.id === failedId) nextTrack();
+        }, 1500);
+      }
+    };
+  }, [handleEnded, nextTrack]);
+
+  // Preload the YouTube player so that the first Play click is not delayed.
+  useEffect(() => {
+    void getYouTubePlayer().catch(() => { /* reported when a video is started */ });
+  }, [getYouTubePlayer]);
+
+  // The IFrame API has no progress event, so poll while a video is current.
+  useEffect(() => {
+    if (current?.kind !== 'youtube') return;
+
+    const timer = window.setInterval(() => {
+      const player = ytPlayerRef.current;
+      if (!player) return;
+      try {
+        const time = player.getCurrentTime();
+        if (Number.isFinite(time)) setCurrentTime(time);
+        const total = player.getDuration();
+        if (total > 0) setDuration((previous) => (Math.abs(previous - total) > 0.5 ? total : previous));
+      } catch { /* player is reloading */ }
+    }, 500);
+
+    return () => window.clearInterval(timer);
+  }, [current?.kind, current?.id]);
+
   const clearError = useCallback(() => setError(null), []);
 
   const value = useMemo<PlayerContextValue>(() => ({
@@ -424,9 +644,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     shuffle,
     repeatMode,
     error,
-    externalEmbed,
-    playExternalEmbed,
-    closeExternalEmbed,
     setTrack: playTrack,
     playTrack,
     toggle,
@@ -444,7 +661,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     clearError,
   }), [
     current, queue, isPlaying, currentTime, duration, volume, isMuted,
-    shuffle, repeatMode, error, externalEmbed, playExternalEmbed, closeExternalEmbed, playTrack, toggle, nextTrack, previousTrack,
+    shuffle, repeatMode, error, playTrack, toggle, nextTrack, previousTrack,
     seek, setVolume, toggleMute, toggleShuffle, cycleRepeatMode, enqueue,
     removeFromQueue, clearQueue, importLocalFiles, clearError,
   ]);
@@ -458,24 +675,45 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const isYouTubeCurrent = current?.kind === 'youtube';
+
   return (
     <PlayerContext.Provider value={value}>
       {children}
       <audio
         ref={audioRef}
         preload="metadata"
-        onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime || 0)}
+        onTimeUpdate={(event) => {
+          if (currentRef.current?.kind === 'youtube') return;
+          setCurrentTime(event.currentTarget.currentTime || 0);
+        }}
         onLoadedMetadata={(event) => {
+          if (currentRef.current?.kind === 'youtube') return;
           const nextDuration = event.currentTarget.duration;
           setDuration(Number.isFinite(nextDuration) ? nextDuration : 0);
         }}
-        onEnded={handleEnded}
+        onEnded={() => {
+          if (currentRef.current?.kind === 'youtube') return;
+          handleEnded();
+        }}
         onError={() => {
+          if (currentRef.current?.kind === 'youtube') return;
           setIsPlaying(false);
           setError('Не удалось прочитать этот аудиофайл. Попробуй MP3, WAV или другой поддерживаемый браузером формат.');
         }}
         className="hidden"
       />
+      {/*
+        YouTube requires the video to stay visible while it plays (minimum
+        200x200). The panel is shown only for YouTube tracks and sits above
+        the player bar. It is not unmounted, so playback survives navigation.
+      */}
+      <div
+        aria-label="Видео YouTube"
+        className={`fixed bottom-[176px] left-2 z-40 h-[200px] w-[min(320px,calc(100vw-1rem))] overflow-hidden rounded-xl border border-white/10 bg-black shadow-2xl md:bottom-[92px] md:left-4 ${isYouTubeCurrent ? '' : 'pointer-events-none invisible'}`}
+      >
+        <div ref={ytHostRef} className="h-full w-full" />
+      </div>
     </PlayerContext.Provider>
   );
 }

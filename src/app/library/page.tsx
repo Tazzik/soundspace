@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { AlertCircle, ExternalLink, Heart, LoaderCircle, Music2, Play, Trash2 } from 'lucide-react';
+import { AlertCircle, ExternalLink, Heart, LoaderCircle, Music2, Play, Trash2, X } from 'lucide-react';
 import { usePlayer, type Track } from '@/components/player-provider';
+import { rowToPlayerTrack } from '@/lib/music/player-track';
 
 type SavedTrack = {
   id: string;
@@ -30,16 +31,7 @@ type SavedTrack = {
 };
 
 function toPlayerTrack(item: SavedTrack): Track | null {
-  if (item.playback_kind !== 'html-audio' || !item.playback_url) return null;
-  return {
-    id: `${item.provider_id}:${item.provider_track_id}`,
-    title: item.title,
-    artist: item.artist,
-    src: item.playback_url,
-    cover: item.artwork_url ?? undefined,
-    duration: item.duration_ms ? item.duration_ms / 1000 : undefined,
-    sourceLabel: `${item.provider_id} · ${item.source_name}`,
-  };
+  return rowToPlayerTrack(item);
 }
 
 export default function LibraryPage() {
@@ -47,7 +39,8 @@ export default function LibraryPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
-  const { playTrack, playExternalEmbed, closeExternalEmbed, externalEmbed } = usePlayer();
+  const [activeEmbedId, setActiveEmbedId] = useState<string | null>(null);
+  const { playTrack } = usePlayer();
 
   const loadLibrary = useCallback(async () => {
     setLoading(true);
@@ -74,7 +67,7 @@ export default function LibraryPage() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Не удалось удалить композицию.');
       setTracks((current) => current.filter((item) => item.id !== track.id));
-      if (externalEmbed?.id === `${track.provider_id}:${track.provider_track_id}`) closeExternalEmbed();
+      if (activeEmbedId === track.id) setActiveEmbedId(null);
     } catch (removeError) {
       setError(removeError instanceof Error ? removeError.message : 'Не удалось удалить композицию.');
     } finally {
@@ -121,13 +114,20 @@ export default function LibraryPage() {
                     {playable ? (
                       <button type="button" onClick={() => playTrack(playable)} className="inline-flex items-center gap-2 rounded-xl bg-accent px-3 py-2.5 text-xs font-semibold text-black"><Play size={14} fill="currentColor"/> Слушать</button>
                     ) : item.embed_url ? (
-                      <button type="button" onClick={() => playExternalEmbed({ id: `${item.provider_id}:${item.provider_track_id}`, title: item.title, artist: item.artist, embedUrl: item.embed_url!, landingUrl: item.landing_url, sourceLabel: item.source_name })} className="inline-flex items-center gap-2 rounded-xl bg-accent px-3 py-2.5 text-xs font-semibold text-black"><Play size={14} fill="currentColor"/>Слушать в SoundSpace</button>
+                      <button type="button" onClick={() => setActiveEmbedId(activeEmbedId === item.id ? null : item.id)} className="inline-flex items-center gap-2 rounded-xl bg-accent px-3 py-2.5 text-xs font-semibold text-black"><Play size={14} fill="currentColor"/>{activeEmbedId === item.id ? 'Скрыть плеер' : 'Открыть плеер Яндекса'}</button>
                     ) : item.landing_url ? (
                       <a href={item.landing_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl border border-white/10 px-3 py-2.5 text-xs text-zinc-200">Открыть источник <ExternalLink size={13}/></a>
                     ) : null}
                     <button type="button" disabled={removingId === item.id} onClick={() => void removeTrack(item)} title="Убрать из библиотеки" className="rounded-xl p-2 text-zinc-500 hover:bg-white/5 hover:text-rose-300 disabled:opacity-40"><Trash2 size={16}/></button>
                   </div>
                 </div>
+                {activeEmbedId === item.id && item.embed_url && (
+                  <div className="mt-4 overflow-hidden rounded-xl border border-white/10 bg-black/20 p-2">
+                    <div className="mb-2 flex items-center justify-between gap-2 text-xs text-zinc-400"><span>Официальный плеер Яндекс Музыки</span><button type="button" onClick={() => setActiveEmbedId(null)} aria-label="Закрыть плеер" className="rounded p-1 hover:bg-white/10"><X size={14}/></button></div>
+                    <iframe src={item.embed_url} title={`${item.title} — ${item.artist} в Яндекс Музыке`} className="h-[112px] w-full rounded-lg" allow="autoplay; encrypted-media; fullscreen" allowFullScreen loading="lazy" referrerPolicy="strict-origin-when-cross-origin" />
+                    <p className="mt-2 text-[11px] text-zinc-500">Воспроизведением управляет Яндекс Музыка, не общий HTML Audio плеер SoundSpace.</p>
+                  </div>
+                )}
                 <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 border-t border-white/5 pt-3 text-xs">
                   {item.license_url && <a href={item.license_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-violet-300">Лицензия <ExternalLink size={11}/></a>}
                   {item.landing_url && <a href={item.landing_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-violet-300">Источник <ExternalLink size={11}/></a>}

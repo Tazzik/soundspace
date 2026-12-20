@@ -40,7 +40,9 @@ function parseYandexUrl(url: URL, title: string, artist: string, album: string |
     trackId = iframeMatch[1];
     albumId = iframeMatch[2];
   } else {
-    const pageMatch = url.pathname.match(/^\/album\/(\d+)\/track\/(\d+)\/?$/i);
+    // Page link: /album/{albumId}/track/{trackId}
+    // Official embed: /iframe/album/{albumId}/track/{trackId}
+    const pageMatch = url.pathname.match(/^\/(?:iframe\/)?album\/(\d+)\/track\/(\d+)\/?$/i);
     if (pageMatch) {
       albumId = pageMatch[1];
       trackId = pageMatch[2];
@@ -56,7 +58,7 @@ function parseYandexUrl(url: URL, title: string, artist: string, album: string |
     artist,
     album,
     landingUrl: `https://music.yandex.ru/album/${albumId}/track/${trackId}`,
-    embedUrl: `https://music.yandex.ru/iframe/#track/${trackId}/${albumId}`,
+    embedUrl: `https://music.yandex.ru/iframe/album/${albumId}/track/${trackId}`,
     playbackKind: 'external-embed',
     playbackReason: null,
     sourceName: 'Яндекс Музыка',

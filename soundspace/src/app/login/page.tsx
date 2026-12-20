@@ -1,3 +1,0 @@
-import Link from 'next/link';
-import { AudioLines } from 'lucide-react';
-export default function LoginPage(){return <section className="mx-auto max-w-md rounded-3xl border border-white/10 bg-panel p-6 md:p-8"><AudioLines className="text-accent" size={30}/><h1 className="mt-5 text-2xl font-bold">Вход в SoundSpace</h1><p className="mt-2 text-sm leading-5 text-zinc-400">Авторизацию подключим через Supabase на следующем шаге.</p><button disabled className="mt-6 w-full rounded-xl bg-white/10 py-3 text-sm text-zinc-500">Скоро будет доступно</button><Link href="/" className="mt-4 block text-center text-sm text-accent">Вернуться на главную</Link></section>;}

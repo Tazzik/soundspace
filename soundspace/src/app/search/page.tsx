@@ -1,4 +1,0 @@
-'use client';
-import { useState } from 'react';
-import { Search } from 'lucide-react';
-export default function SearchPage(){ const [query,setQuery]=useState(''); return <section className="mx-auto max-w-3xl"><p className="text-xs uppercase tracking-widest text-accent">Каталог</p><h1 className="mt-2 text-3xl font-bold">Поиск музыки</h1><div className="mt-6 flex items-center gap-3 rounded-2xl border border-white/10 bg-panel px-4 py-4"><Search className="text-zinc-500" size={20}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Трек, исполнитель или альбом" className="w-full bg-transparent text-sm outline-none placeholder:text-zinc-600"/></div><p className="mt-5 text-sm text-zinc-500">{query?'Музыкальные источники подключим на следующем этапе.':'Введи название композиции или исполнителя.'}</p></section>; }

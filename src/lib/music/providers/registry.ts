@@ -5,12 +5,22 @@ import type { ProviderStatus } from './types';
  * Credentials are checked only on the server and are never returned to clients.
  */
 export function getMusicProviderStatuses(): ProviderStatus[] {
+  const youTubeConfigured = Boolean(process.env.YOUTUBE_API_KEY);
   const appleConfigured = Boolean(process.env.APPLE_MUSIC_DEVELOPER_TOKEN);
   const soundCloudConfigured = Boolean(
     process.env.SOUNDCLOUD_CLIENT_ID && process.env.SOUNDCLOUD_CLIENT_SECRET,
   );
 
   return [
+    {
+      id: 'youtube',
+      name: 'YouTube',
+      readiness: youTubeConfigured ? 'available' : 'needs_setup',
+      capability: 'external-sdk',
+      description: youTubeConfigured
+        ? 'Основной источник: поиск по названию и воспроизведение через официальный встроенный плеер YouTube.'
+        : 'Основной источник. Чтобы включить поиск, добавь YOUTUBE_API_KEY в .env.local.',
+    },
     {
       id: 'local',
       name: 'Локальные файлы',
