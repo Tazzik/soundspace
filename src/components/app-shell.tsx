@@ -3,7 +3,24 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
-import { AudioLines, Home, Library, ListMusic, Pause, Play, Search, SkipBack, SkipForward, UserRound, Volume2, VolumeX, Shuffle, Repeat, X, Trash2 } from 'lucide-react';
+import {
+  AudioLines,
+  Home,
+  Library,
+  ListMusic,
+  Pause,
+  Play,
+  Search,
+  SkipBack,
+  SkipForward,
+  UserRound,
+  Volume2,
+  VolumeX,
+  Shuffle,
+  Repeat,
+  X,
+  Trash2,
+} from 'lucide-react';
 import { usePlayer } from './player-provider';
 
 const links = [
@@ -34,6 +51,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     shuffle,
     repeatMode,
     error,
+    externalEmbed,
+    closeExternalEmbed,
     toggle,
     nextTrack,
     previousTrack,
@@ -75,18 +94,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </aside>
 
-        <main className="min-w-0 flex-1 px-4 pb-48 pt-7 md:px-8 md:pb-36">{children}</main>
+        <main className={`min-w-0 flex-1 px-4 pt-7 md:px-8 ${externalEmbed ? 'pb-[320px]' : 'pb-48 md:pb-36'}`}>{children}</main>
       </div>
 
-      <nav className="fixed inset-x-0 bottom-[112px] z-30 grid grid-cols-4 border-t border-white/10 bg-[#15151b]/95 px-2 py-2 backdrop-blur md:hidden">
+      {!externalEmbed && <nav className="fixed inset-x-0 bottom-[112px] z-30 grid grid-cols-4 border-t border-white/10 bg-[#15151b]/95 px-2 py-2 backdrop-blur md:hidden">
         {links.map(({ href, label, icon: Icon }) => (
           <Link key={href} href={href} className={`flex flex-col items-center gap-1 py-1 text-[10px] ${pathname === href ? 'text-accent' : 'text-zinc-500'}`}>
             <Icon size={19} />{label}
           </Link>
         ))}
-      </nav>
+      </nav>}
 
-      {queueOpen && (
+      {queueOpen && !externalEmbed && (
         <section className="fixed bottom-[190px] right-4 z-50 w-[min(420px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-white/10 bg-[#202027] shadow-2xl md:bottom-28 md:right-8" aria-label="Очередь воспроизведения">
           <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
             <div>
@@ -122,6 +141,35 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       <footer className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#19191f]/98 px-3 py-3 shadow-[0_-8px_30px_rgba(0,0,0,.2)] backdrop-blur md:px-6">
+        {externalEmbed ? (
+          <div className="mx-auto max-w-[980px]">
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold">{externalEmbed.title}</p>
+                <p className="truncate text-xs text-zinc-400">{externalEmbed.artist} · {externalEmbed.sourceLabel || 'Яндекс Музыка'}</p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                {externalEmbed.landingUrl && (
+                  <a href={externalEmbed.landingUrl} target="_blank" rel="noreferrer" className="rounded-lg border border-white/10 px-3 py-2 text-xs text-zinc-300 hover:bg-white/5">Источник</a>
+                )}
+                <button type="button" onClick={closeExternalEmbed} className="rounded-lg border border-white/10 px-3 py-2 text-xs text-zinc-300 hover:bg-white/5">Закрыть</button>
+              </div>
+            </div>
+            <iframe
+              key={externalEmbed.id}
+              src={externalEmbed.embedUrl}
+              title={`${externalEmbed.title} — ${externalEmbed.artist} в Яндекс Музыке`}
+              className="h-[180px] w-full rounded-xl border border-white/10 bg-black"
+              allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+              allowFullScreen
+              loading="eager"
+              referrerPolicy="strict-origin-when-cross-origin"
+            />
+            <p className="mt-1 text-[10px] text-zinc-500">Официальный встроенный плеер Яндекс Музыки. Управление воспроизведением и доступность трека определяются Яндексом.</p>
+          </div>
+        ) : (
+
+        <>
         <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex min-w-0 flex-1 basis-[42%] items-center gap-3 md:basis-1/4">
             <div className="h-11 w-11 shrink-0 rounded-lg" style={{ background: current?.cover || 'linear-gradient(135deg,#272033,#16334b)' }} />
@@ -168,6 +216,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
         {error && <div role="alert" className="mx-auto mt-2 max-w-[1500px] text-xs text-rose-300">{error}</div>}
         {current?.sourceLabel && <div className="mx-auto mt-1 max-w-[1500px] text-[10px] text-zinc-600">Источник: {current.sourceLabel}</div>}
+        </>
+        )}
       </footer>
     </div>
   );

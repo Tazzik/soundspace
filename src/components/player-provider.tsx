@@ -13,6 +13,15 @@ import {
 
 type RepeatMode = 'off' | 'all' | 'one';
 
+export type ExternalEmbedTrack = {
+  id: string;
+  title: string;
+  artist: string;
+  embedUrl: string;
+  landingUrl?: string | null;
+  sourceLabel?: string;
+};
+
 export type Track = {
   id: string;
   title: string;
@@ -34,6 +43,9 @@ type PlayerContextValue = {
   shuffle: boolean;
   repeatMode: RepeatMode;
   error: string | null;
+  externalEmbed: ExternalEmbedTrack | null;
+  playExternalEmbed: (track: ExternalEmbedTrack) => void;
+  closeExternalEmbed: () => void;
   setTrack: (track: Track) => void;
   playTrack: (track: Track) => void;
   toggle: () => void;
@@ -90,6 +102,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [shuffle, setShuffle] = useState(false);
   const [repeatMode, setRepeatMode] = useState<RepeatMode>('off');
   const [error, setError] = useState<string | null>(null);
+  const [externalEmbed, setExternalEmbed] = useState<ExternalEmbedTrack | null>(null);
 
   const updateCurrent = useCallback((track: Track | null) => {
     currentRef.current = track;
@@ -102,6 +115,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const startTrack = useCallback((track: Track) => {
+    setExternalEmbed(null);
     if (!track.src) {
       setError('У этой композиции пока нет доступного аудиоисточника.');
       setIsPlaying(false);
@@ -140,7 +154,39 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
   }, [updateCurrent]);
 
+  const playExternalEmbed = useCallback((track: ExternalEmbedTrack) => {
+    let parsed: URL;
+    try {
+      parsed = new URL(track.embedUrl);
+    } catch {
+      setError('Некорректная ссылка встроенного плеера.');
+      return;
+    }
+
+    const isAllowedYandexEmbed =
+      parsed.protocol === 'https:' &&
+      ['music.yandex.ru', 'music.yandex.com'].includes(parsed.hostname.toLowerCase()) &&
+      parsed.pathname === '/iframe/' &&
+      /^#track\/\d+\/\d+\/?$/.test(parsed.hash);
+
+    if (!isAllowedYandexEmbed) {
+      setError('Поддерживаются только официальные ссылки на встроенный плеер Яндекс Музыки.');
+      return;
+    }
+
+    audioRef.current?.pause();
+    setIsPlaying(false);
+    setError(null);
+    setExternalEmbed({ ...track, embedUrl: parsed.toString() });
+  }, []);
+
+  const closeExternalEmbed = useCallback(() => {
+    // Unmounting the official iframe stops its playback.
+    setExternalEmbed(null);
+  }, []);
+
   const playTrack = useCallback((track: Track) => {
+    setExternalEmbed(null);
     updateQueue(queueRef.current.filter((item) => item.id !== track.id));
     if (currentRef.current && currentRef.current.id !== track.id) {
       historyRef.current = [...historyRef.current, currentRef.current];
@@ -325,6 +371,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       return 0;
     }
 
+    setExternalEmbed(null);
     const tracks = selected.map((file) => {
       const track = makeLocalTrack(file);
       localUrlsRef.current.push(track.src);
@@ -377,6 +424,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     shuffle,
     repeatMode,
     error,
+    externalEmbed,
+    playExternalEmbed,
+    closeExternalEmbed,
     setTrack: playTrack,
     playTrack,
     toggle,
@@ -394,7 +444,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     clearError,
   }), [
     current, queue, isPlaying, currentTime, duration, volume, isMuted,
-    shuffle, repeatMode, error, playTrack, toggle, nextTrack, previousTrack,
+    shuffle, repeatMode, error, externalEmbed, playExternalEmbed, closeExternalEmbed, playTrack, toggle, nextTrack, previousTrack,
     seek, setVolume, toggleMute, toggleShuffle, cycleRepeatMode, enqueue,
     removeFromQueue, clearQueue, importLocalFiles, clearError,
   ]);
